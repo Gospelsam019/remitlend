@@ -505,5 +505,8 @@ describe('GET /version includes supportedVersions', () => {
     expect(res.body.supportedVersions).toHaveProperty('minApiVersion');
     expect(res.body.supportedVersions).toHaveProperty('maxApiVersion');
     expect(res.body.supportedVersions).toHaveProperty('deprecatedVersions');
+    expect(res.body.supportedVersions).toHaveProperty('currentVersion', 'v1');
+    expect(res.body.supportedVersions).toHaveProperty('capabilities');
+    expect(res.body.supportedVersions.generatedAt).toEqual(expect.any(String));
   });
 });
