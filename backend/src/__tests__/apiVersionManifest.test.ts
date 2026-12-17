@@ -46,6 +46,8 @@ jest.unstable_mockModule('../config/stellar.js', () => ({
     networkPassphrase: process.env.STELLAR_NETWORK_PASSPHRASE,
     network: process.env.STELLAR_NETWORK,
   })),
+  getStellarRpcUrl: jest.fn(() => process.env.STELLAR_RPC_URL ?? ''),
+  getStellarNetworkPassphrase: jest.fn(() => process.env.STELLAR_NETWORK_PASSPHRASE ?? ''),
   createSorobanRpcServer: jest.fn(() => ({
     getHealth: jest.fn<() => Promise<{ status: string }>>().mockResolvedValue({ status: 'healthy' }),
   })),
@@ -53,10 +55,12 @@ jest.unstable_mockModule('../config/stellar.js', () => ({
 
 jest.unstable_mockModule('../db/connection.js', () => ({
   default: { query: jest.fn() },
+  pool: {},
   query: jest.fn(),
   getClient: jest.fn(),
   closePool: jest.fn(),
   withTransaction: jest.fn(),
+  PoolSaturatedError: class PoolSaturatedError extends Error {},
 }));
 
 jest.unstable_mockModule('../services/cacheService.js', () => ({

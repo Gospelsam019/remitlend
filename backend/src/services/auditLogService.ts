@@ -9,21 +9,6 @@ export interface AuditLogEntry {
   metadata?: Record<string, unknown>;
 }
 
-export const auditLogService = {
-  async log(entry: AuditLogEntry): Promise<void> {
-    await query(
-      `INSERT INTO audit_logs (actor, action, target, payload, created_at)
-       VALUES ($1, $2, $3, $4, NOW())`,
-      [
-        entry.actor,
-        entry.action,
-        entry.target ?? null,
-        entry.metadata ? JSON.stringify(entry.metadata) : null,
-      ],
-    );
-  },
-};
-
 export interface AuditLogFilters {
   actor?: string;
   action?: string;
@@ -91,12 +76,7 @@ export async function getAuditLogs(filters: AuditLogFilters) {
 }
 
 export const auditLogService = {
-  async log(entry: {
-    action: string;
-    actor: string;
-    target?: string;
-    metadata?: Record<string, unknown>;
-  }): Promise<void> {
+  async log(entry: AuditLogEntry): Promise<void> {
     await query(
       `INSERT INTO audit_logs (actor, action, target, payload, status)
        VALUES ($1, $2, $3, $4, 'success')`,

@@ -148,16 +148,6 @@ export const webhookRetryQueueDepthGauge = new client.Gauge({
 // ---------------------------------------------------------------------------
 
 /**
- * Current number of pending rows in the Soroban write queue.
- * Values at or above SOROBAN_QUEUE_HARD_LIMIT indicate the queue is saturated.
- */
-export const sorobanWriteQueueDepthGauge = new client.Gauge({
-  name: 'soroban_write_queue_depth',
-  help: 'Number of pending rows in the Soroban on-chain write queue.',
-  registers: [metricsRegistry],
-});
-
-/**
  * Current backpressure saturation ratio for the Soroban write queue (0–1).
  * Value = soroban_write_queue_depth / SOROBAN_QUEUE_HARD_LIMIT.
  */
