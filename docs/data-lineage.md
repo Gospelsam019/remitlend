@@ -329,3 +329,22 @@ configuration bounds, and migration impact.
    posterior values.
 4. Monitor structured logs for `Failed to apply bulk user score updates` errors
    in the 30 minutes following any scoring service change.
+
+---
+## Data Quality Contracts (#739)
+
+`data_quality_contracts` holds the static registry of nullability, uniqueness,
+referential integrity, range, and freshness contracts for critical financial
+tables. It is synced from the in-process `DATA_QUALITY_CONTRACTS` array at
+startup via `DataQualityContractService.syncRegistry()`. It contains no
+financial amounts, wallet addresses, or private material and is never a score,
+loan, balance, or settlement input.
+
+`data_quality_contract_runs` is an append-only audit trail of every evaluation
+result. One row per contract per run. The immutability trigger
+`data_quality_contract_runs_guard` blocks `UPDATE` and `DELETE`.
+
+The `assertNoBlockingFailures(reportType)` method throws
+`AppError.serviceUnavailable` (503) when any critical contract fails, blocking
+publication of downstream reports when the source data does not meet the
+declared quality contracts. See [DATA_QUALITY_CONTRACTS.md](./DATA_QUALITY_CONTRACTS.md).
