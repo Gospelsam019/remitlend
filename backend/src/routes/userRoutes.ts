@@ -259,6 +259,22 @@ router.post(
   strictRateLimiter,
   validateBody(revokeConsentSchema),
   revokeConsentHandler,
+);
+
+/**
+ * @swagger
+ * /users/erasure-request:
+ *   post:
+ *     summary: Submit a user erasure request
+ *     tags: [Users]
+ *     security:
+ *       - BearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
  *             required: [reason]
  *             properties:
  *               reason:

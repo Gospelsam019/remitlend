@@ -74,6 +74,17 @@ wallet addresses, or private signing material, is never a score or balance
 input, and cannot affect settlement. See
 [STATEMENT_VERIFICATION.md](./STATEMENT_VERIFICATION.md).
 
+`analytics_export_manifests` (#737) records one row per signed analytics
+export: the canonical report payload (protocol aggregates or pseudonymised
+rows only), the signed manifest text binding the payload digest to the schema
+version, resolved filters, source checkpoints (ledger checkpoints, latest
+indexed contract event, projection watermark, database snapshot), money unit
+policy, and redaction policy, plus the requester hash, row/byte counts, and
+signing key id. It stores no wallet address, no raw subject reference, and no
+private signing material. It is an audit artifact only — never a score, loan,
+balance, or settlement input, and no reconciliation path reads it. See
+[ANALYTICS_EXPORT_MANIFESTS.md](./ANALYTICS_EXPORT_MANIFESTS.md).
+
 ---
 
 ## Data Flow

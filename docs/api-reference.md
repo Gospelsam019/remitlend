@@ -898,6 +898,164 @@ manifest without creating duplicate issuance rows.
 
 ---
 
+### Analytics Export Manifests
+Lineage-aware export manifests for regulated analytics reports (#737). Each
+export is generated server-side and sealed with a signed manifest that records
+the schema version, resolved filters, source checkpoints, money units, and
+redaction policy. See
+[ANALYTICS_EXPORT_MANIFESTS.md](./ANALYTICS_EXPORT_MANIFESTS.md) for the full
+contract, verification instructions, and failure states.
+#### POST /api/v1/analytics/reports/exports
+Issues a regulated analytics report together with its signed manifest.
+Requires a valid JWT; `settlement_exceptions` and `discrepancy_ledger`
+additionally require the admin role.
+**Request:**
+```
+Authorization: Bearer <JWT>
+Content-Type: application/json
+{
+  "reportType": "protocol_stats",
+  "format": "csv",
+  "filters": {
+    "from": "2026-05-16T12:00:00.000Z",
+    "to": "2026-06-15T12:00:00.000Z",
+    "bucket": "day"
+  }
+}
+```
+`reportType` is one of `protocol_stats`, `settlement_exceptions`,
+`discrepancy_ledger`. `format` is `csv` or `json` (default `csv`). The filter
+window must satisfy `from < to`, a span of at most 366 days, and `to` no more
+than 60 seconds in the future; `bucket`, `status`, and `severity` are optional.
+Money amounts in the payload are exact integer stroop strings; subject-level
+identifiers are pseudonymised per the signed redaction policy.
+**Response (201 Created):**
+```json
+{
+  "success": true,
+  "data": {
+    "manifest": {
+      "schema": "analytics-export-manifest/v1",
+      "manifestId": "<sha256 hex>",
+      "report": {
+        "type": "protocol_stats",
+        "format": "csv",
+        "filters": {
+          "from": "2026-05-16T12:00:00.000Z",
+          "to": "2026-06-15T12:00:00.000Z",
+          "bucket": "day"
+        },
+        "sha256": "<payload digest>",
+        "rowCount": 5,
+        "generatedAt": "2026-06-15T12:00:00.000Z"
+      },
+      "lineage": {
+        "sourceCheckpoints": [
+          { "source": "ledger_checkpoints", "checkpoint": "ledger:1200", "status": "verified" },
+          { "source": "contract_events", "checkpoint": "ledger:1198", "status": "verified" },
+          { "source": "postgres", "checkpoint": "snapshot:2026-06-15T11:59:59.000Z", "status": "verified" },
+          { "source": "loan_history", "checkpoint": "rows:12@2026-06-15", "status": "verified" }
+        ],
+        "moneyUnits": {
+          "unit": "stroops",
+          "representation": "integer-strings",
+          "scale": 7,
+          "roundingMode": "half_even",
+          "displayDp": 2,
+          "amountFields": ["volumeByBucket[].totalOriginated", "volumeByBucket[].totalRepaid"]
+        },
+        "redactionPolicy": {
+          "policyId": "aggregate-only/v1",
+          "subjectPseudonyms": "none",
+          "redactedFields": ["subject-level records"],
+          "notes": "Protocol aggregates only."
+        }
+      },
+      "requesterHash": "<daily salted hash; no wallet address>",
+      "issuedAt": "2026-06-15T12:00:00.000Z",
+      "verification": {
+        "algorithm": "Ed25519",
+        "keyId": "analytics-export-signing-default",
+        "instructions": "/docs/ANALYTICS_EXPORT_MANIFESTS.md"
+      },
+      "signature": "<base64>"
+    },
+    "downloadUrl": "/api/v1/analytics/reports/exports/<manifestId>",
+    "manifestUrl": "/api/v1/analytics/reports/exports/<manifestId>/manifest",
+    "payload": "\"section\",\"label\",\"value\",\"value2\"\n...",
+    "contentType": "text/csv; charset=utf-8",
+    "filename": "protocol-stats-2026-05-16_2026-06-15.csv"
+  }
+}
+```
+**Failures:** `400` invalid report type, format, or filter window (including
+inverted or over-long windows), `401` missing JWT, `403` admin-only report
+requested by a non-admin, `503` signing key missing/invalid or a report or
+lineage dependency unavailable. Replays while the underlying data is unchanged
+return the stored manifest and payload without a duplicate issuance row.
+#### GET /api/v1/analytics/reports/exports/{manifestId}
+Downloads the exact canonical bytes sealed by a manifest. Requires a valid JWT;
+the per-report authorization floor enforced at issuance is re-checked here.
+The response carries `X-Export-Manifest-Id` and a URL-encoded
+`X-Export-Manifest` header holding the signed manifest.
+**Response (200 OK):**
+```
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="protocol-stats-2026-05-16_2026-06-15.csv"
+X-Export-Manifest-Id: <manifestId>
+X-Export-Manifest: <url-encoded signed manifest JSON>
+
+<section,label,value,value2 CSV body — byte-for-byte the payload the manifest sealed>
+```
+**Failures:** `400` malformed manifest id, `401` missing JWT, `403` admin-only
+report requested by a non-admin, `404` unknown manifest id.
+#### GET /api/v1/analytics/reports/exports/{manifestId}/manifest
+Returns the signed manifest for an issued export. Requires a valid JWT and the
+same per-report authorization as the download itself.
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "schema": "analytics-export-manifest/v1",
+    "manifestId": "<sha256 hex>",
+    "report": {
+      "type": "discrepancy_ledger",
+      "format": "csv",
+      "sha256": "<payload digest>",
+      "rowCount": 1
+    },
+    "lineage": {
+      "sourceCheckpoints": [],
+      "moneyUnits": { "unit": "stroops", "scale": 7 },
+      "redactionPolicy": { "policyId": "subject-hash/v1" }
+    }
+  }
+}
+```
+**Failures:** `400` malformed manifest id, `401` missing JWT, `403` admin-only
+report, `404` unknown manifest id.
+#### GET /api/v1/analytics/reports/verification-key
+Returns the current public verification key for analytics export manifests.
+Public endpoint; no authentication required. The private signing key is never
+returned or derivable from this response.
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "data": {
+    "schema": "analytics-export-manifest/v1",
+    "algorithm": "Ed25519",
+    "keyId": "analytics-export-signing-default",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n",
+    "instructions": "/docs/ANALYTICS_EXPORT_MANIFESTS.md"
+  }
+}
+```
+**Failure:** `503 SERVICE_UNAVAILABLE` when no valid signing key is configured.
+
+---
+
 ### Admin Endpoints
 
 #### GET /api/v1/admin/loan-disputes

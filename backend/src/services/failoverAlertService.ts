@@ -472,3 +472,4 @@ export async function emitCriticalAlert(alert: {
     logger.error('Failed to send critical alert', { error });
   }
 }
+}
