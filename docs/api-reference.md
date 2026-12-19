@@ -83,6 +83,18 @@ x-api-key: <API_KEY>
 - `admin:indexer` — Indexer operations
 - `admin:scoring` — Scoring operations
 
+**Audience-bound API keys:** bearer API keys (`rlk_…`) carry an audience
+(`api`, `worker`, or `webhook`). Authentication checks the authoritative
+database on every request and rejects cross-audience, expired, suspended,
+revoked, and stale rotated keys with `401`. A rotation permits a bounded
+overlap (0–60 minutes, default 5) so replicas/workers can catch up; the old
+key is rejected after that window.
+
+**States:** `requested` → `approved` → (`suspended` ↔ `approved`) →
+`rotated` → `revoked`. A `requested` credential has no secret and cannot
+authenticate. All transitions are appended to `credential_state_events` and
+the audit log in the same transaction as the state change.
+
 ## Common Response Format
 
 All API responses follow a consistent JSON structure:
@@ -228,6 +240,248 @@ cached, so retrying a consumed challenge requires a new challenge.
 - `401 CHALLENGE_REPLAYED` — Challenge was not issued to this wallet or was already used
 - `429 RateLimitError` — Too many login attempts
 - `503 SERVICE_UNAVAILABLE` — Challenge persistence is unavailable; request a new challenge and retry
+
+---
+
+#### POST /api/v1/auth/api-keys
+
+Issue an audience-bound API key. The caller may only grant scopes it already holds.
+
+**Headers:**
+```
+Authorization: Bearer <JWT_TOKEN>
+Idempotency-Key: <UUID>
+```
+
+**Request:**
+```json
+{
+  "audience": "api",
+  "scopes": ["read:loans"],
+  "expiresAt": "2027-01-01T00:00:00.000Z"
+}
+```
+
+**Response (201):**
+```json
+{
+  "success": true,
+  "data": {
+    "id": 12,
+    "key": "rlk_…",
+    "scopes": ["read:loans"],
+    "expiresAt": "2027-01-01T00:00:00.000Z"
+  }
+}
+```
+
+The secret is returned once. Audit history is available from
+`GET /api/v1/auth/credentials/{id}/history`.
+
+---
+
+#### POST /api/v1/auth/credentials/requests
+
+Request a credential without issuing a secret. An admin approves it later.
+
+**Headers:**
+```
+Authorization: Bearer <JWT_TOKEN>
+Idempotency-Key: <UUID>
+```
+
+**Request:**
+```json
+{
+  "audience": "worker",
+  "scopes": ["admin:indexer"],
+  "expiresAt": "2027-01-01T00:00:00.000Z",
+  "justification": "nightly reconciliation job"
+}
+```
+
+**Response (201):**
+```json
+{
+  "success": true,
+  "data": {
+    "id": 7,
+    "owner": "G…",
+    "audience": "worker",
+    "scopes": ["admin:indexer"],
+    "expiresAt": "2027-01-01T00:00:00.000Z"
+  }
+}
+```
+
+---
+
+#### POST /api/v1/auth/credentials/requests/{id}/approve
+
+Approve a pending credential request atomically and return the one-time secret.
+
+**Headers:**
+```
+Authorization: Bearer <ADMIN_JWT_TOKEN>
+Idempotency-Key: <UUID>
+```
+
+**Response (201):**
+```json
+{
+  "success": true,
+  "data": {
+    "id": 12,
+    "key": "rlk_…",
+    "scopes": ["admin:indexer"],
+    "expiresAt": "2027-01-01T00:00:00.000Z"
+  }
+}
+```
+
+**Errors:**
+- `400 ValidationError` — Request expired or scopes are invalid for the audience
+- `404 NotFound` — Request does not exist
+- `409 Conflict` — Request is no longer pending
+
+---
+
+#### GET /api/v1/auth/credentials
+
+List non-secret metadata for credentials owned by the authenticated wallet.
+
+**Headers:**
+```
+Authorization: Bearer <JWT_TOKEN>
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 12,
+      "audience": "worker",
+      "scopes": ["admin:indexer"],
+      "status": "approved",
+      "expiresAt": "2027-01-01T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+---
+
+#### GET /api/v1/auth/credentials/{id}/history
+
+Return the append-only state history for one owned credential.
+
+**Headers:**
+```
+Authorization: Bearer <JWT_TOKEN>
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": 1,
+      "action": "CREDENTIAL_APPROVED",
+      "fromStatus": "requested",
+      "toStatus": "approved",
+      "actor": "G…"
+    }
+  ]
+}
+```
+
+---
+
+#### POST /api/v1/auth/credentials/{id}/revoke
+
+Revoke an owned credential. Repeating the request is idempotent.
+
+**Headers:**
+```
+Authorization: Bearer <JWT_TOKEN>
+Idempotency-Key: <UUID>
+```
+
+**Request:**
+```json
+{}
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "data": { "id": 12, "status": "revoked", "alreadyChanged": false }
+}
+```
+
+---
+
+#### GET /api/v1/admin/controls/checklist
+
+Return an actionable per-requirement runtime control report for authentication,
+idempotency, rate limits, webhook verification, privacy, and recovery.
+
+**Headers:**
+```
+Authorization: Bearer <ADMIN_JWT_TOKEN>
+```
+
+**Response (200):**
+```json
+{
+  "success": true,
+  "data": {
+    "overall": "pass",
+    "requirements": [
+      {
+        "id": "authentication",
+        "status": "pass",
+        "evidence": ["ok: JWT_SECRET configured with at least 16 characters"],
+        "action": "No action required."
+      }
+    ]
+  }
+}
+```
+
+---
+
+#### GET /api/v1/meta/versions
+
+Return the machine-readable API version/capability manifest. The response is
+cacheable for 300 seconds with a 60-second stale-while-revalidate window.
+Deprecated surfaces carry `status: "deprecated"`, a sunset timestamp, and a
+successor path; they are never advertised as current.
+
+**Response (200):**
+```json
+{
+  "currentVersion": "v1",
+  "minApiVersion": 1,
+  "maxApiVersion": 1,
+  "versions": [
+    {
+      "id": "v1",
+      "status": "current",
+      "basePath": "/api/v1",
+      "deprecated": false
+    }
+  ],
+  "capabilities": {
+    "authentication": { "status": "current" }
+  },
+  "generatedAt": "2026-08-26T00:00:00.000Z"
+}
+```
 
 ---
 

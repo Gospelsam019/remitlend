@@ -51,6 +51,7 @@ import logger from './utils/logger.js';
 import {
   checkNetworkReadiness,
   SUPPORTED_API_VERSION_MANIFEST,
+  buildApiVersionManifest,
 } from './config/networkReadiness.js';
 import {
   setupConnectionLeakDetection,
@@ -235,8 +236,19 @@ app.get('/version', (_req: Request, res: Response) => {
       remittanceNft: process.env.REMITTANCE_NFT_CONTRACT_ID ?? 'unknown',
       multisigGovernance: process.env.MULTISIG_GOVERNANCE_CONTRACT_ID ?? 'unknown',
     },
-    supportedVersions: SUPPORTED_API_VERSION_MANIFEST,
+    supportedVersions: buildApiVersionManifest(),
   });
+});
+
+/**
+ * GET /api/v1/meta/versions
+ *
+ * Machine-readable API version/capability manifest (issue #725).
+ * Public, cacheable for a short TTL; never advertises deprecated functionality as current.
+ */
+app.get('/api/v1/meta/versions', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+  res.json(buildApiVersionManifest());
 });
 
 /**
@@ -277,7 +289,7 @@ app.get(
       healthy: result.healthy,
       durationMs: result.durationMs,
       issues: result.issues,
-      versions: SUPPORTED_API_VERSION_MANIFEST,
+      versions: buildApiVersionManifest(),
     };
 
     res.status(result.ready ? 200 : 503).json(body);

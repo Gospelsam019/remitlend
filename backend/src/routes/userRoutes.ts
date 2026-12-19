@@ -214,17 +214,6 @@ router.post(
  *   post:
  *     summary: Revoke consent for a data processing purpose
  *     tags: [Consent]
-/**
- * @swagger
- * /user/erasure-request:
- *   post:
- *     summary: Request erasure of your own personal data (right to erasure)
- *     description: >
- *       Submits a right-to-erasure request for the authenticated user's PII.
- *       The request is queued as 'pending' and must be executed by an admin.
- *       Rejected if the user has an active financial obligation (outstanding loan).
- *       Idempotent: a second request is rejected while one is already pending or in-progress.
- *     tags: [User]
  *     security:
  *       - BearerAuth: []
  *     requestBody:
@@ -263,6 +252,17 @@ router.post(
 
 /**
  * @swagger
+ * /user/erasure-request:
+ *   post:
+ *     summary: Request erasure of your own personal data (right to erasure)
+ *     description: >
+ *       Submits a right-to-erasure request for the authenticated user's PII.
+ *       The request is queued as 'pending' and must be executed by an admin.
+ *       Rejected if the user has an active financial obligation (outstanding loan).
+ *       Idempotent: a second request is rejected while one is already pending or in-progress.
+ *     tags: [User]
+ *     security:
+ *       - BearerAuth: []
  * /users/erasure-request:
  *   post:
  *     summary: Submit a user erasure request

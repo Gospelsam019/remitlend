@@ -221,7 +221,7 @@ export const refreshAccessToken = (req: Request, res: Response): void => {
   const decoded = verifyRefreshToken(refreshToken);
   if (!decoded) {
     logAuthFailure(req, undefined, 'invalid_refresh_token');
-    throw AppError.unauthorized('Invalid or expired refresh token', ErrorCode.INVALID_TOKEN);
+    throw AppError.unauthorized('Invalid or expired refresh token', ErrorCode.TOKEN_INVALID);
   }
 
   const newAccessToken = generateJwtToken(decoded.publicKey);

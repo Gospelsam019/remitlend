@@ -1,4 +1,5 @@
 import logger from '../utils/logger.js';
+import { query } from '../db/connection.js';
 import { query as dbQuery } from '../db/connection.js';
 import { notificationService } from './notificationService.js';
 import { jobMetricsService } from './jobMetricsService.js';
@@ -67,6 +68,7 @@ export async function loadAlertOwnership(sloKey: string): Promise<AlertOwnership
     return ownershipCache.get(sloKey) as AlertOwnership;
   }
 
+  const result = await query(
   const result = await dbQuery(
     `SELECT slo_key, slo_definition, owner, severity, runbook_url, escalation_route
        FROM alert_ownership
@@ -269,6 +271,7 @@ export async function runDrill(
     idempotentReplay: false,
   };
 
+  await query(
   await dbQuery(
     `INSERT INTO slo_drill_runs
        (drill_id, slo_key, idempotency_key, status, notification_delivered,
@@ -450,13 +453,18 @@ async function sendFailoverRecoveryAlert(event: FailoverEvent): Promise<void> {
 /** Test helper: clears the in-memory event log. */
 export function resetFailoverEvents(): void {
   failoverEvents.length = 0;
+}
+
 /** Emit a CRITICAL alert (logged, and POSTed to FAILOVER_ALERT_WEBHOOK when configured). */
 export async function emitCriticalAlert(alert: {
   title: string;
   description: string;
   details?: Record<string, unknown>;
 }): Promise<void> {
-  logger.error(`CRITICAL ALERT: ${alert.title}`, { description: alert.description, ...alert.details });
+  logger.error(`CRITICAL ALERT: ${alert.title}`, {
+    description: alert.description,
+    ...alert.details,
+  });
   const webhookUrl = process.env.FAILOVER_ALERT_WEBHOOK;
   if (!webhookUrl) return;
   try {
