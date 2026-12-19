@@ -99,6 +99,8 @@ stricter rate limit (10 requests/minute/IP) to prevent abuse.
 | `JWT_SECRET` | ✓ | ✓ | ✓ | `your-super-secret-jwt-key-change-in-production` | JWT signing/verification secret | `backend/src/middleware/jwtAuth.ts` |
 | `INTERNAL_API_KEY` | ✓ | ✓ | ✓ | `change-me` | API key for internal endpoints | `backend/src/middleware/auth.ts` |
 | `AUDIT_LOG_KEY` | — | — | ✓ | — | HMAC key for the tamper-evident audit log chain; ≥32 chars, must differ from `JWT_SECRET`. See `docs/SECRETS-INVENTORY.md`. | `backend/src/services/auditLogService.ts` |
+| `DATA_QUALITY_LEDGER_FRESHNESS_MS` | — | — | — | `600000` (10 min) | Maximum age (ms) of the most recent verified `ledger_checkpoints` row before the freshness contract fires as critical. | `backend/src/services/dataQualityContractService.ts` |
+| `DATA_QUALITY_LOAN_FRESHNESS_MS` | — | — | — | `86400000` (24 h) | Maximum age (ms) of the most recently updated `loan_history` row before the freshness contract fires as a warning. | `backend/src/services/dataQualityContractService.ts` |
 | `ADMIN_WALLETS` | ✓ | ✓ | ✓ | — | Comma-separated Stellar public keys granted the `admin` role (`admin:all` scope). **Security-critical**: any wallet listed here receives full admin privileges. Unlisted wallets default to `borrower`. | `backend/src/auth/rbac.ts` |
 | `LENDER_WALLETS` | ✓ | ✓ | ✓ | — | Comma-separated Stellar public keys granted the `lender` role (`read:loans`, `read:pool` scopes). Unlisted wallets default to `borrower`. | `backend/src/auth/rbac.ts` |
 | `EXPOSE_STACK_TRACES` | — | — | — | `false` | When `"true"`, include stack traces in error responses. **Never enable in production.** | `backend/src/middleware/errorHandler.ts` |
