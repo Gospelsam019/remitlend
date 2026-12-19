@@ -269,6 +269,8 @@ router.post(
  *     tags: [Users]
  *     security:
  *       - BearerAuth: []
+ *     summary: Submit erasure request
+ *     tags: [Users]
  *     requestBody:
  *       required: true
  *       content:

@@ -1223,6 +1223,8 @@ router.get(
  *     tags: [Admin]
  *     security:
  *       - BearerAuth: []
+ *     summary: Metadata for recovery action creation
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Metadata for recovery action creation
@@ -1235,6 +1237,7 @@ router.get(
 );
 
 // ── Network submission telemetry + bounded failover (#857) ───────────────
+// ── Network submission telemetry + bounded failover (#857) ────────────────
 // Operator-only surfaces for per-network throughput / latency / throttle /
 // error rates, bounded failover state, durable failover + retry-storm events,
 // and dead-letter re-drive. Gated by the admin:indexer API key.
@@ -1297,6 +1300,7 @@ router.get(
 );
 
 // ── Secure deletion of cached financial projections (#853) ───────────────
+// ── Secure deletion of cached financial projections (#853) ───────────────────
 
 /**
  * @swagger
@@ -1416,6 +1420,10 @@ router.get(
 
 /**
  * @swagger
+  listEvidenceHandler
+);
+
+/**
  * /admin/cache/projections:
  *   delete:
  *     summary: Bulk-delete cached financial projections for multiple users
@@ -1581,6 +1589,10 @@ router.get(
 
 /**
  * @swagger
+  getEvidenceHandler
+);
+
+/**
  * /admin/recovery-actions:
  *   get:
  *     summary: List operator recovery actions
@@ -1630,6 +1642,7 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   verifyEvidenceHandler,
+  verifyEvidenceHandler
 );
 
 /**
@@ -1695,6 +1708,8 @@ router.post(
  *     tags: [Admin]
  *     security:
  *       - ApiKeyAuth: []
+ *     summary: List dead-lettered writes
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Verification result
@@ -1800,6 +1815,7 @@ router.get(
 );
 
 // ── Break-glass emergency access (issue #849) ───────────────────────────
+// ── Break-glass emergency access (issue #849) ────────────────────────────────
 // Mounts all break-glass routes under /admin/break-glass (and v1 equivalent).
 router.use('/', breakGlassRoutes);
 
@@ -1890,6 +1906,21 @@ router.post(
 );
 
 /**
+  createRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/erasure:
+ *   post:
+ *     summary: Admin-initiated erasure request
+ *     tags: [Admin, Erasure]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
  *             required: [user_public_key, reason]
  *             properties:
  *               user_public_key:
@@ -1937,6 +1968,8 @@ router.post(
  *     tags: [Admin]
  *     security:
  *       - BearerAuth: []
+ *     summary: Initiate a threat-model review
+ *     tags: [Admin]
  *     responses:
  *       202:
  *         description: Review draft created
@@ -2050,6 +2083,32 @@ router.post(
 
 /**
  *         schema: { type: string, format: uuid }
+  redriveDeadLetterWrite,
+);
+
+/**
+ * @swagger
+ * /admin/recovery-actions/{id}:
+ *   get:
+ *     summary: Get a recovery action by ID
+ *     tags: [Admin]
+ *     responses:
+ *       200:
+ *         description: Recovery action
+ */
+router.get(
+  '/recovery-actions/:id',
+  requireJwtAuth,
+  requireRoles('admin'),
+  getRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/erasure/{id}:
+ *   get:
+ *     summary: Get erasure request
+ *     tags: [Admin, Erasure]
  *     responses:
  *       200:
  *         description: Erasure request
@@ -2057,10 +2116,6 @@ router.post(
  *         description: Not found
  */
 router.get(
-  '/recovery-actions/:id',
-  requireJwtAuth,
-  requireRoles('admin'),
-  getRecoveryActionHandler,
   '/erasure/:id',
   requireJwtAuth,
   requireRoles('admin'),
@@ -2093,6 +2148,7 @@ router.get(
 );
 
 /**
+ * @swagger
  * /admin/recovery-actions/{id}/execute:
  *   post:
  *     summary: Execute an approved recovery action
@@ -2363,6 +2419,15 @@ router.post(
 
 /**
  *         schema: { type: string, format: uuid }
+  executeRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/config-changes/{id}:
+ *   get:
+ *     summary: Get a config change record
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Change record
@@ -2521,8 +2586,12 @@ router.put(
   requireRoles('admin'),
   strictRateLimiter,
   auditLog,
-  reviewSnapshot,
+  validateBody(rejectRecoverySchema),
+  rejectRecoveryActionHandler,
 );
+
+
+  reviewSnapshot,
 
 /**
  * @swagger
@@ -2545,6 +2614,8 @@ router.put(
  *         description: List of snapshots
  */
 router.get('/config-snapshots', requireJwtAuth, requireRoles('admin'), listSnapshots);
+
+  asyncHandler(recordChange),
 
 /** @swagger
  * /admin/threat-model/changes:
@@ -2579,6 +2650,7 @@ router.post(
 );
 
 // ── Orphaned transaction reconciliation (issue #858) ─────────────────────
+// ── Orphaned transaction reconciliation (issue #858) ──────────────────────
 
 /**
  * GET /api/v1/admin/transactions/reconciliation

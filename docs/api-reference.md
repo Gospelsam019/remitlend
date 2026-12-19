@@ -930,6 +930,22 @@ than 60 seconds in the future; `bucket`, `status`, and `severity` are optional.
 Money amounts in the payload are exact integer stroop strings; subject-level
 identifiers are pseudonymised per the signed redaction policy.
 **Response (201 Created):**
+### Data Quality Contracts
+
+Data quality contracts define nullability, uniqueness, referential integrity,
+range, and freshness checks for the critical financial tables that feed
+regulated analytics reports. See
+[DATA_QUALITY_CONTRACTS.md](./DATA_QUALITY_CONTRACTS.md) for the full contract
+registry, blocking policy, and verification instructions.
+
+#### GET /api/v1/admin/data-quality/contracts
+
+Returns the full contract registry with the most recent run result per contract.
+Responds `200` when all critical contracts pass, `503` when any critical contract
+has a failing latest result. Read-only; never modifies financial data.
+Requires admin JWT.
+
+**Response (200):**
 ```json
 {
   "success": true,
@@ -1013,6 +1029,37 @@ report requested by a non-admin, `404` unknown manifest id.
 Returns the signed manifest for an issued export. Requires a valid JWT and the
 same per-report authorization as the download itself.
 **Response (200 OK):**
+    "registryDigest": "<sha256 hex>",
+    "contractCount": 15,
+    "anyFailingCritical": false,
+    "contracts": [
+      {
+        "name": "loan_history.principal_amount.range",
+        "table": "loan_history",
+        "checkType": "range",
+        "severity": "critical",
+        "blocksReportTypes": ["protocol_stats"],
+        "latestRun": { "passed": true, "violationCount": 0, "checkedAt": "2026-06-15T12:00:00.000Z" }
+      }
+    ]
+  }
+}
+```
+
+**Failures:** `401` missing JWT, `403` non-admin, `503` a critical contract is currently failing.
+
+#### POST /api/v1/admin/data-quality/contracts/run
+
+Triggers an on-demand evaluation of all contracts (or a named subset), persists
+each result to the append-only `data_quality_contract_runs` table, and returns
+the full report. No financial side effects. Requires admin JWT.
+
+**Request (optional body):**
+```json
+{ "contractNames": ["loan_history.principal_amount.range", "ledger_checkpoints.verified.freshness"] }
+```
+
+**Response (200 — all pass):**
 ```json
 {
   "success": true,
@@ -1040,6 +1087,23 @@ Returns the current public verification key for analytics export manifests.
 Public endpoint; no authentication required. The private signing key is never
 returned or derivable from this response.
 **Response (200 OK):**
+    "runId": "<uuid>",
+    "checkedAt": "2026-06-15T12:00:00.000Z",
+    "passed": true,
+    "criticalFailures": 0,
+    "warnings": 0,
+    "results": [{ "contractName": "loan_history.loan_id.nullability", "passed": true, "violationCount": 0 }]
+  }
+}
+```
+
+**Failures:** `400` invalid `contractNames`, `401` missing JWT, `403` non-admin, `503` critical failure.
+
+#### GET /api/v1/admin/data-quality/contracts/{name}
+
+Returns the static contract definition and paginated run history (default 50, max 200).
+
+**Response (200):**
 ```json
 {
   "success": true,
@@ -1053,6 +1117,19 @@ returned or derivable from this response.
 }
 ```
 **Failure:** `503 SERVICE_UNAVAILABLE` when no valid signing key is configured.
+    "contract": {
+      "name": "reconciliation_discrepancies.dedupe_key.uniqueness",
+      "table": "reconciliation_discrepancies",
+      "checkType": "uniqueness",
+      "severity": "critical",
+      "blocksReportTypes": ["settlement_exceptions", "discrepancy_ledger"]
+    },
+    "history": [{ "runId": "<uuid>", "passed": true, "violationCount": 0, "checkedAt": "2026-06-15T12:00:00.000Z" }]
+  }
+}
+```
+
+**Failures:** `401` missing JWT, `403` non-admin, `404` unknown contract name.
 
 ---
 

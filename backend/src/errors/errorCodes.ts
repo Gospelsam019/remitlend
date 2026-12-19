@@ -557,4 +557,5 @@ export function isOperationsErrorCode(code: ErrorCode): boolean {
 }
 
 /** @deprecated Use getErrorMetadata instead. Alias kept for backward compatibility. */
+/** @deprecated Use getErrorMetadata instead. */
 export const getErrorDefinition = getErrorMetadata;
