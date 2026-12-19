@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { query, withTransaction, type PoolClient } from '../db/connection.js';
 import logger from '../utils/logger.js';
+import { encodeCursor, decodeCursor, parseKeysetParams } from '../utils/pagination.js';
 
 export interface AuditLogEntry {
   action: string;
@@ -14,13 +15,45 @@ export interface AuditLogFilters {
   action?: string;
   from?: string;
   to?: string;
+  /** Opaque base64url keyset cursor from a previous response (replaces the old id-based cursor). */
   cursor?: string;
+  /** Snapshot seq to pin the page window. 0 / absent = pin on first request. */
+  snapshotSeq?: string;
   limit?: number;
   withTotal?: boolean;
+  /** Injectable query function for unit tests (avoids live DB). */
+  queryFn?: (text: string, values: unknown[]) => Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number }>;
 }
 
 export async function getAuditLogs(filters: AuditLogFilters) {
-  const { actor, action, from, to, cursor, limit = 25, withTotal } = filters;
+  const {
+    actor,
+    action,
+    from,
+    to,
+    cursor,
+    snapshotSeq: snapshotSeqRaw,
+    limit: rawLimit = 25,
+    withTotal,
+    queryFn: injectedQuery,
+  } = filters;
+
+  const qFn = injectedQuery ?? ((text: string, values: unknown[]) => query(text, values));
+
+  const { snapshotSeq: parsedSnapshotSeq, cursor: parsedCursor, limit } = parseKeysetParams(
+    snapshotSeqRaw ?? null,
+    cursor ?? null,
+    rawLimit,
+  );
+
+  // Pin snapshot seq on first page
+  let snapshotSeq = parsedSnapshotSeq;
+  if (snapshotSeq === BigInt(0)) {
+    const r = await qFn(`SELECT COALESCE(MAX(seq), 0) AS max_seq FROM audit_logs`, []);
+    snapshotSeq = BigInt(r.rows[0]?.max_seq ?? 0);
+  }
+
+  const decoded = parsedCursor ? decodeCursor(parsedCursor) : null;
 
   const conditions: string[] = [];
   const values: unknown[] = [];
@@ -29,32 +62,36 @@ export async function getAuditLogs(filters: AuditLogFilters) {
     conditions.push(`actor = $${values.length + 1}`);
     values.push(actor);
   }
-
   if (action) {
     conditions.push(`action = $${values.length + 1}`);
     values.push(action);
   }
-
   if (from) {
     conditions.push(`created_at >= $${values.length + 1}`);
     values.push(from);
   }
-
   if (to) {
     conditions.push(`created_at <= $${values.length + 1}`);
     values.push(to);
   }
 
-  if (cursor) {
-    conditions.push(`id < $${values.length + 1}`);
-    values.push(cursor);
+  // Snapshot constraint
+  values.push(snapshotSeq.toString());
+  conditions.push(`seq <= $${values.length}`);
+
+  // Keyset seek
+  if (decoded) {
+    values.push(decoded.createdAt.toISOString(), decoded.createdAt.toISOString(), decoded.seq.toString());
+    conditions.push(
+      `(created_at < $${values.length - 2} OR (created_at = $${values.length - 1} AND seq < $${values.length}))`,
+    );
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   values.push(limit + 1);
-  const result = await query(
-    `SELECT * FROM audit_logs ${whereClause} ORDER BY created_at DESC LIMIT $${values.length}`,
+  const result = await qFn(
+    `SELECT * FROM audit_logs ${whereClause} ORDER BY created_at DESC, seq DESC LIMIT $${values.length}`,
     values,
   );
 
@@ -62,16 +99,29 @@ export async function getAuditLogs(filters: AuditLogFilters) {
   const hasNext = rows.length > limit;
   const data = rows.slice(0, limit);
 
+  let nextCursor: string | null = null;
+  if (hasNext && data.length > 0) {
+    const last = data[data.length - 1];
+    nextCursor = encodeCursor(new Date(last.created_at as string), BigInt(last.seq as string));
+  }
+
   let total: number | undefined;
   if (withTotal === true) {
-    const countResult = await query('SELECT COUNT(*) as count FROM audit_logs');
+    const countResult = await qFn(`SELECT COUNT(*) as count FROM audit_logs WHERE seq <= $1`, [snapshotSeq.toString()]);
     total = Number((countResult.rows[0] as Record<string, unknown>)?.count ?? 0);
   }
 
   return {
     data,
-    nextCursor: hasNext ? String((data[data.length - 1] as Record<string, unknown>).id) : null,
+    pageInfo: {
+      hasNext,
+      nextCursor,
+      snapshotSeq: snapshotSeq.toString(),
+      limit,
+    },
     total,
+    // Keep legacy nextCursor for callers that haven't updated yet
+    nextCursor,
   };
 }
 

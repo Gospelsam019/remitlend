@@ -69,6 +69,9 @@ import {
   acknowledgeDiscrepancy,
   exportDiscrepanciesCSV,
 } from '../services/discrepancyLedgerService.js';
+import { listDiscrepancies, acknowledgeDiscrepancy } from '../services/discrepancyLedgerService.js';
+import { analyticsExportManifestService } from '../services/analyticsExportManifestService.js';
+import type { AnalyticsExportRequest } from '../schemas/analyticsExportSchemas.js';
 import breakGlassRoutes from './breakGlassRoutes.js';
 import {
   listTransactionReconciliations,
@@ -918,13 +921,49 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   asyncHandler(async (req, res) => {
-    const csv = await exportDiscrepanciesCSV({
-      ...(typeof req.query.startDate === 'string' ? { startDate: req.query.startDate } : {}),
-      ...(typeof req.query.endDate === 'string' ? { endDate: req.query.endDate } : {}),
-    });
-    res.setHeader('Content-Type', 'text/csv');
+    // Lineage-aware export (#737): the CSV is generated server-side, sealed by
+    // a signed manifest, and served with the manifest attached in headers so a
+    // regulator can verify the downloaded bytes against the published key.
+    const filters: AnalyticsExportRequest['filters'] = {};
+    if (typeof req.query.startDate === 'string') {
+      const from = new Date(req.query.startDate);
+      if (Number.isNaN(from.getTime())) {
+        throw AppError.badRequest('startDate must be an ISO-8601 timestamp');
+      }
+      filters.from = from.toISOString();
+    }
+    if (typeof req.query.endDate === 'string') {
+      const to = new Date(req.query.endDate);
+      if (Number.isNaN(to.getTime())) {
+        throw AppError.badRequest('endDate must be an ISO-8601 timestamp');
+      }
+      filters.to = to.toISOString();
+    }
+    if (typeof req.query.status === 'string' && ['open', 'resolved'].includes(req.query.status)) {
+      filters.status = req.query.status as 'open' | 'resolved';
+    }
+    if (
+      typeof req.query.severity === 'string' &&
+      ['info', 'warning', 'critical'].includes(req.query.severity)
+    ) {
+      filters.severity = req.query.severity as 'info' | 'warning' | 'critical';
+    }
+
+    const issued = await analyticsExportManifestService.issueExport(
+      {
+        reportType: 'discrepancy_ledger',
+        format: 'csv',
+        filters,
+      },
+      { publicKey: req.user!.publicKey, role: req.user!.role },
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="discrepancies.csv"');
-    res.send(csv);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Export-Manifest-Id', issued.manifest.manifestId);
+    res.setHeader('X-Export-Manifest', encodeURIComponent(JSON.stringify(issued.manifest)));
+    res.send(issued.payload);
   }),
 );
 
@@ -1113,6 +1152,20 @@ router.get(
   asyncHandler(getAlertOwnership),
 );
 
+
+// ---------------------------------------------------------------------------
+// Signed evidence provenance (#848) — admin read-only endpoints.
+// Writes are performed internally by ingestion jobs; no public POST endpoint
+// prevents injecting fabricated evidence from outside the trust boundary.
+// ---------------------------------------------------------------------------
+
+/**
+ * @swagger
+ * /admin/evidence-provenance/meta:
+ *   get:
+ *     summary: Supported record types and verification result values
+ */
+
 // Signed operator recovery actions (#866)
 // ---------------------------------------------------------------------------
 
@@ -1186,6 +1239,8 @@ router.get(
  *     tags: [Admin]
  *     security:
  *       - BearerAuth: []
+ *     summary: Metadata for recovery action creation
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Metadata for recovery action creation
@@ -1196,6 +1251,8 @@ router.get(
   requireRoles('admin'),
   getRecoveryMetaHandler,
 );
+
+// ── Network submission telemetry + bounded failover (#857) ───────────────
 // ── Network submission telemetry + bounded failover (#857) ────────────────
 // Operator-only surfaces for per-network throughput / latency / throttle /
 // error rates, bounded failover state, durable failover + retry-storm events,
@@ -1256,7 +1313,10 @@ router.get(
   '/network-failover/events',
   requireApiKey('admin:indexer'),
   getNetworkFailoverEvents,
-// ── Secure deletion of cached financial projections (#853) ────────────────────
+);
+
+// ── Secure deletion of cached financial projections (#853) ───────────────
+// ── Secure deletion of cached financial projections (#853) ───────────────────
 
 );
 /**
@@ -1377,6 +1437,10 @@ router.get(
 
 /**
  * @swagger
+  listEvidenceHandler
+);
+
+/**
  * /admin/cache/projections:
  *   delete:
  *     summary: Bulk-delete cached financial projections for multiple users
@@ -1453,6 +1517,9 @@ router.post(
   asyncHandler(startAlertDrill),
 );
 /**
+
+/**
+ * @swagger
  * /admin/network-failover/dead-letters:
  *   get:
  *     summary: List dead-lettered signed writes (metadata only)
@@ -1471,6 +1538,10 @@ router.post(
  *     responses:
  *       200:
  *         description: Dead-lettered writes, newest first
+ */
+
+/**
+ * @swagger
  * /admin/cache/projections/revoke:
  *   post:
  *     summary: Revoke cached projections with an explicit compliance reason
@@ -1533,6 +1604,12 @@ router.get(
   requireRoles('admin'),
   getEvidenceHandler,
 );
+
+/**
+ * @swagger
+  getEvidenceHandler
+);
+
 /**
  * /admin/recovery-actions:
  *   get:
@@ -1584,6 +1661,9 @@ router.get(
   requireRoles('admin'),
   verifyEvidenceHandler,
 );
+  verifyEvidenceHandler
+);
+
 /**
  * /admin/recovery-actions:
  *   post:
@@ -1639,6 +1719,18 @@ router.post(
   asyncHandler(createIncidentEvidenceBundle),
 );
 /**
+
+/**
+ * @swagger
+ * /admin/network-failover/dead-letters:
+ *   get:
+ *     summary: List dead-lettered signed writes
+ *     tags: [Admin]
+ *     security:
+ *       - ApiKeyAuth: []
+ *     summary: List dead-lettered writes
+ *     tags: [Admin]
+ *     responses:
  *       200:
  *         description: Verification result
  *         content:
@@ -1697,6 +1789,8 @@ router.get(
   verifyUserProjectionDeletion,
 );
 
+
+
 // Webhook consumer certification endpoints (#768)
 const consumerCertifications = new Map<string, any>();
 
@@ -1738,7 +1832,10 @@ router.get(
     };
     res.json({ success: true, data: record });
   }),
-// ── Break-glass emergency access (issue #849) ────────────────────────────
+);
+
+// ── Break-glass emergency access (issue #849) ───────────────────────────
+// ── Break-glass emergency access (issue #849) ────────────────────────────────
 // Mounts all break-glass routes under /admin/break-glass (and v1 equivalent).
 );
 router.use('/', breakGlassRoutes);
@@ -1826,9 +1923,26 @@ router.post(
   strictRateLimiter,
   auditLog,
   validateBody(createRecoveryActionSchema),
+  createRecoveryActionHandler
+);
+
+/**
   createRecoveryActionHandler,
 );
 /**
+
+/**
+ * @swagger
+ * /admin/erasure:
+ *   post:
+ *     summary: Admin-initiated erasure request
+ *     tags: [Admin, Erasure]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
  *             required: [user_public_key, reason]
  *             properties:
  *               user_public_key:
@@ -1860,6 +1974,27 @@ router.post(
  *         description: Duplicate or active financial obligation
  */
 /**
+router.post(
+  '/erasure',
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  asyncHandler(adminInitiateErasure),
+);
+
+/**
+ * @swagger
+ * /admin/threat-model/reviews:
+ *   post:
+ *     summary: Create a threat-model review
+ *     tags: [Admin]
+ *     security:
+ *       - BearerAuth: []
+ *     summary: Initiate a threat-model review
+ *     tags: [Admin]
+ *     responses:
+ *       202:
  *         description: Review draft created
  *       409:
  *         description: Duplicate draft for this boundary + reviewer
@@ -1907,12 +2042,19 @@ router.get(
   asyncHandler(getIncidentEvidenceBundle),
 );
 /**
+
+/**
+ * @swagger
  * /admin/recovery-actions/{id}:
  *   get:
  *     summary: Get a single recovery action record
  *     tags: [Admin]
  *     security:
  *       - BearerAuth: []
+ */
+
+/**
+ * @swagger
  * /admin/erasure:
  *   get:
  *     summary: List erasure requests
@@ -1971,13 +2113,23 @@ router.post(
   auditLog,
   redriveDeadLetterWrite,
 );
+  redriveDeadLetterWrite
+);
+
 /**
  *         schema: { type: string, format: uuid }
+  redriveDeadLetterWrite,
+);
+
+/**
+ * @swagger
+ * /admin/recovery-actions/{id}:
+ *   get:
+ *     summary: Get a recovery action by ID
+ *     tags: [Admin]
  *     responses:
  *       200:
- *         description: Erasure request
- *       404:
- *         description: Not found
+ *         description: Recovery action
  */
 router.get(
   '/recovery-actions/:id',
@@ -1986,6 +2138,18 @@ router.get(
   getRecoveryActionHandler,
 );
 
+/**
+ * @swagger
+ * /admin/erasure/{id}:
+ *   get:
+ *     summary: Get erasure request
+ *     tags: [Admin, Erasure]
+ *     responses:
+ *       200:
+ *         description: Erasure request
+ *       404:
+ *         description: Not found
+ */
 router.get(
   '/erasure/:id',
   requireJwtAuth,
@@ -2019,6 +2183,7 @@ router.get(
 );
 
 /**
+ * @swagger
  * /admin/recovery-actions/{id}/execute:
  *   post:
  *     summary: Execute an approved recovery action
@@ -2047,6 +2212,17 @@ router.get(
  *         description: Request not found
  */
 /**
+router.post(
+  '/erasure/:id/execute',
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  asyncHandler(executeErasure),
+);
+
+/**
+ * @swagger
  * /admin/threat-model/reviews/{id}/approve:
  *   post:
  *     summary: Approve a draft threat-model review (second-admin gate)
@@ -2156,6 +2332,7 @@ router.get(
   requireRoles('admin'),
   asyncHandler(getErasureCertificate),
 );
+
 
 // ── Config integrity monitoring (#854) ───────────────────────────────────────
 
@@ -2284,8 +2461,20 @@ router.post(
   auditLog,
   executeRecoveryActionHandler,
 );
+  executeRecoveryActionHandler
+);
+
 /**
  *         schema: { type: string, format: uuid }
+  executeRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/config-changes/{id}:
+ *   get:
+ *     summary: Get a config change record
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Change record
@@ -2429,6 +2618,13 @@ router.post(
  *             properties:
  *               review_ref:
  *                 type: string
+
+/**
+ * @swagger
+ * /admin/config-snapshots/{id}/review:
+ *   put:
+ *     summary: Mark a config snapshot as reviewed
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Snapshot marked reviewed
@@ -2441,8 +2637,12 @@ router.put(
   requireRoles('admin'),
   strictRateLimiter,
   auditLog,
-  reviewSnapshot,
+  validateBody(rejectRecoverySchema),
+  rejectRecoveryActionHandler,
 );
+
+
+  reviewSnapshot,
 
 /**
  * @swagger
@@ -2465,6 +2665,8 @@ router.put(
  *         description: List of snapshots
  */
 router.get('/config-snapshots', requireJwtAuth, requireRoles('admin'), listSnapshots);
+
+  asyncHandler(recordChange),
 
 /** @swagger
  * /admin/threat-model/changes:
@@ -2498,6 +2700,7 @@ router.post(
   asyncHandler(runGateCheck),
 );
 
+// ── Orphaned transaction reconciliation (issue #858) ─────────────────────
 // ── Orphaned transaction reconciliation (issue #858) ──────────────────────
 
 /**
