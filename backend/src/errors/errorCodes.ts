@@ -527,6 +527,8 @@ export function getDefaultErrorCodeForStatus(status: number): ErrorCode {
     default:
       return ErrorCode.INTERNAL_ERROR;
   }
+}
+
 export function getErrorCodeInventory(): ErrorCodeMetadata[] {
   return Object.values(ERROR_CODE_REGISTRY);
 }
@@ -553,3 +555,6 @@ export const OPERATIONS_ERROR_CODES: readonly ErrorCode[] = [
 export function isOperationsErrorCode(code: ErrorCode): boolean {
   return OPERATIONS_ERROR_CODES.includes(code);
 }
+
+/** @deprecated Use getErrorMetadata instead. */
+export const getErrorDefinition = getErrorMetadata;
