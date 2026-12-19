@@ -555,5 +555,6 @@ export const OPERATIONS_ERROR_CODES: readonly ErrorCode[] = [
 export function isOperationsErrorCode(code: ErrorCode): boolean {
   return OPERATIONS_ERROR_CODES.includes(code);
 }
+
 /** @deprecated Use getErrorMetadata instead. */
 export const getErrorDefinition = getErrorMetadata;

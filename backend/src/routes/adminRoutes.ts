@@ -97,6 +97,7 @@ import {
   verifyEvidenceHandler,
   getEvidenceMetaHandler,
 } from '../controllers/evidenceProvenanceController.js';
+import {
   createRecoveryActionHandler,
   listRecoveryActionsHandler,
   getRecoveryActionHandler,
@@ -115,19 +116,21 @@ import {
   reviewSnapshot,
   listSnapshots,
 } from '../controllers/configIntegrityController.js';
+import {
   adminInitiateErasure,
   listErasureRequests,
   getErasureRequest,
   executeErasure,
   getErasureCertificate,
 } from '../controllers/erasureController.js';
+import {
   initiateReview,
   approveReview,
   listReviews,
   getReview,
   getCurrentReviews,
-  recordChange,
-  listChanges,
+  recordChange as recordThreatModelChange,
+  listChanges as listThreatModelChanges,
   runGateCheck,
 } from '../controllers/threatModelController.js';
 
@@ -178,6 +181,8 @@ router.get(
       handleDiagnosticError(err, next, res);
     }
   },
+);
+
 const onboardAssetSchema = z.object({
   assetCode: z.string().regex(/^[A-Za-z0-9]{1,12}$/),
   issuer: z.string().regex(/^G[A-Z2-7]{55}$/),
@@ -1093,6 +1098,8 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   asyncHandler(getAlertOwnership),
+);
+
 // ---------------------------------------------------------------------------
 // Signed evidence provenance (#848) — admin read-only endpoints.
 // Writes are performed internally by ingestion jobs; no public POST endpoint
@@ -1104,6 +1111,8 @@ router.get(
  * /admin/evidence-provenance/meta:
  *   get:
  *     summary: Supported record types and verification result values
+ */
+
 // Signed operator recovery actions (#866)
 // ---------------------------------------------------------------------------
 
@@ -1167,6 +1176,16 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   getEvidenceMetaHandler,
+);
+
+/**
+ * @swagger
+ * /admin/recovery-actions/meta:
+ *   get:
+ *     summary: Metadata for recovery action creation
+ *     tags: [Admin]
+ *     responses:
+ *       200:
  *         description: Metadata for recovery action creation
  */
 router.get(
@@ -1174,6 +1193,8 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   getRecoveryMetaHandler,
+);
+
 // ── Network submission telemetry + bounded failover (#857) ────────────────
 // Operator-only surfaces for per-network throughput / latency / throttle /
 // error rates, bounded failover state, durable failover + retry-storm events,
@@ -1234,7 +1255,9 @@ router.get(
   '/network-failover/events',
   requireApiKey('admin:indexer'),
   getNetworkFailoverEvents,
-// ── Secure deletion of cached financial projections (#853) ────────────────────
+);
+
+// ── Secure deletion of cached financial projections (#853) ───────────────────
 
 /**
  * @swagger
@@ -1321,6 +1344,16 @@ router.delete(
  */
 router.put(
   '/alerts/ownership',
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  validateBody(alertOwnershipUpdateSchema),
+  asyncHandler(updateAlertOwnership),
+);
+
+/**
+ * @swagger
  * /admin/evidence-provenance:
  *   get:
  *     summary: List evidence provenance records
@@ -1339,7 +1372,10 @@ router.get(
   '/evidence-provenance',
   requireJwtAuth,
   requireRoles('admin'),
-  listEvidenceHandler,
+  listEvidenceHandler
+);
+
+/**
  * /admin/cache/projections:
  *   delete:
  *     summary: Bulk-delete cached financial projections for multiple users
@@ -1416,6 +1452,10 @@ router.post(
   auditLog,
   validateBody(alertDrillSchema),
   asyncHandler(startAlertDrill),
+);
+
+/**
+ * @swagger
  * /admin/network-failover/dead-letters:
  *   get:
  *     summary: List dead-lettered signed writes (metadata only)
@@ -1434,6 +1474,10 @@ router.post(
  *     responses:
  *       200:
  *         description: Dead-lettered writes, newest first
+ */
+
+/**
+ * @swagger
  * /admin/cache/projections/revoke:
  *   post:
  *     summary: Revoke cached projections with an explicit compliance reason
@@ -1494,7 +1538,10 @@ router.get(
   '/evidence-provenance/:id',
   requireJwtAuth,
   requireRoles('admin'),
-  getEvidenceHandler,
+  getEvidenceHandler
+);
+
+/**
  * /admin/recovery-actions:
  *   get:
  *     summary: List operator recovery actions
@@ -1543,7 +1590,10 @@ router.get(
   '/evidence-provenance/:id/verify',
   requireJwtAuth,
   requireRoles('admin'),
-  verifyEvidenceHandler,
+  verifyEvidenceHandler
+);
+
+/**
  * /admin/recovery-actions:
  *   post:
  *     summary: Submit a signed operator recovery action
@@ -1596,6 +1646,15 @@ router.post(
   auditLog,
   validateBody(incidentBundleCreateSchema),
   asyncHandler(createIncidentEvidenceBundle),
+);
+
+/**
+ * @swagger
+ * /admin/network-failover/dead-letters:
+ *   get:
+ *     summary: List dead-lettered writes
+ *     tags: [Admin]
+ *     responses:
  *       200:
  *         description: Verification result
  *         content:
@@ -1654,7 +1713,6 @@ router.get(
   verifyUserProjectionDeletion,
 );
 
-export default router;
 
 
 // Webhook consumer certification endpoints (#768)
@@ -1698,7 +1756,9 @@ router.get(
     };
     res.json({ success: true, data: record });
   }),
-// ── Break-glass emergency access (issue #849) ────────────────────────────
+);
+
+// ── Break-glass emergency access (issue #849) ────────────────────────────────
 // Mounts all break-glass routes under /admin/break-glass (and v1 equivalent).
 router.use('/', breakGlassRoutes);
 
@@ -1786,6 +1846,20 @@ router.post(
   auditLog,
   validateBody(createRecoveryActionSchema),
   createRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/erasure:
+ *   post:
+ *     summary: Admin-initiated erasure request
+ *     tags: [Admin, Erasure]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
  *             required: [user_public_key, reason]
  *             properties:
  *               user_public_key:
@@ -1818,6 +1892,21 @@ router.post(
  */
 router.post(
   '/erasure',
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  asyncHandler(adminInitiateErasure),
+);
+
+/**
+ * @swagger
+ * /admin/threat-model/reviews:
+ *   post:
+ *     summary: Initiate a threat-model review
+ *     tags: [Admin]
+ *     responses:
+ *       202:
  *         description: Review draft created
  *       409:
  *         description: Duplicate draft for this boundary + reviewer
@@ -1828,7 +1917,6 @@ router.post(
   requireRoles('admin'),
   strictRateLimiter,
   auditLog,
-  asyncHandler(adminInitiateErasure),
   asyncHandler(initiateReview),
 );
 
@@ -1864,12 +1952,20 @@ router.get(
   requireJwtAuth,
   requireRoles('admin'),
   asyncHandler(getIncidentEvidenceBundle),
+);
+
+/**
+ * @swagger
  * /admin/recovery-actions/{id}:
  *   get:
  *     summary: Get a single recovery action record
  *     tags: [Admin]
  *     security:
  *       - BearerAuth: []
+ */
+
+/**
+ * @swagger
  * /admin/erasure:
  *   get:
  *     summary: List erasure requests
@@ -1918,7 +2014,31 @@ router.post(
   strictRateLimiter,
   auditLog,
   redriveDeadLetterWrite,
- *         schema: { type: string, format: uuid }
+);
+
+/**
+ * @swagger
+ * /admin/recovery-actions/{id}:
+ *   get:
+ *     summary: Get a recovery action by ID
+ *     tags: [Admin]
+ *     responses:
+ *       200:
+ *         description: Recovery action
+ */
+router.get(
+  '/recovery-actions/:id',
+  requireJwtAuth,
+  requireRoles('admin'),
+  getRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/erasure/{id}:
+ *   get:
+ *     summary: Get erasure request
+ *     tags: [Admin, Erasure]
  *     responses:
  *       200:
  *         description: Erasure request
@@ -1926,10 +2046,6 @@ router.post(
  *         description: Not found
  */
 router.get(
-  '/recovery-actions/:id',
-  requireJwtAuth,
-  requireRoles('admin'),
-  getRecoveryActionHandler,
   '/erasure/:id',
   requireJwtAuth,
   requireRoles('admin'),
@@ -1961,7 +2077,8 @@ router.get(
   asyncHandler(getClockSkewReport),
 );
 
-export default router;
+/**
+ * @swagger
  * /admin/recovery-actions/{id}/execute:
  *   post:
  *     summary: Execute an approved recovery action
@@ -1991,6 +2108,15 @@ export default router;
  */
 router.post(
   '/erasure/:id/execute',
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  asyncHandler(executeErasure),
+);
+
+/**
+ * @swagger
  * /admin/threat-model/reviews/{id}/approve:
  *   post:
  *     summary: Approve a draft threat-model review (second-admin gate)
@@ -2092,7 +2218,6 @@ router.get(
   asyncHandler(getErasureCertificate),
 );
 
-export default router;
 
 // ── Config integrity monitoring (#854) ───────────────────────────────────────
 
@@ -2220,7 +2345,14 @@ router.post(
   strictRateLimiter,
   auditLog,
   executeRecoveryActionHandler,
- *         schema: { type: string, format: uuid }
+);
+
+/**
+ * @swagger
+ * /admin/config-changes/{id}:
+ *   get:
+ *     summary: Get a config change record
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Change record
@@ -2353,9 +2485,20 @@ router.post(
  */
 router.post(
   '/recovery-actions/:id/reject',
- *             properties:
- *               review_ref:
- *                 type: string
+  requireJwtAuth,
+  requireRoles('admin'),
+  strictRateLimiter,
+  auditLog,
+  validateBody(rejectRecoverySchema),
+  rejectRecoveryActionHandler,
+);
+
+/**
+ * @swagger
+ * /admin/config-snapshots/{id}/review:
+ *   put:
+ *     summary: Mark a config snapshot as reviewed
+ *     tags: [Admin]
  *     responses:
  *       200:
  *         description: Snapshot marked reviewed
@@ -2372,10 +2515,8 @@ router.put(
   rejectRecoveryActionHandler,
 );
 
-export default router;
 
   reviewSnapshot,
-);
 
 /**
  * @swagger
@@ -2399,9 +2540,7 @@ export default router;
  */
 router.get('/config-snapshots', requireJwtAuth, requireRoles('admin'), listSnapshots);
 
-export default router;
   asyncHandler(recordChange),
-);
 
 /** @swagger
  * /admin/threat-model/changes:
@@ -2433,6 +2572,8 @@ router.post(
   requireRoles('admin'),
   strictRateLimiter,
   asyncHandler(runGateCheck),
+);
+
 // ── Orphaned transaction reconciliation (issue #858) ──────────────────────
 
 /**
@@ -2455,3 +2596,5 @@ router.post(
   strictRateLimiter,
   resolveOrphanedTransaction,
 );
+
+export default router;
