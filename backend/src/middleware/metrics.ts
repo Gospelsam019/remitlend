@@ -151,6 +151,7 @@ export const webhookRetryQueueDepthGauge = new client.Gauge({
  * Current number of pending rows in the Soroban write queue.
  * Values at or above SOROBAN_QUEUE_HARD_LIMIT indicate the queue is saturated.
  */
+// sorobanWriteQueueDepthGauge is defined above (line ~91); this duplicate is removed.
 // (duplicate sorobanWriteQueueDepthGauge removed)
 
 /**

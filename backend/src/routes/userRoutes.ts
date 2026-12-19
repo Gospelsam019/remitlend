@@ -266,6 +266,9 @@ router.post(
  * /users/erasure-request:
  *   post:
  *     summary: Submit a user erasure request
+ *     tags: [Users]
+ *     security:
+ *       - BearerAuth: []
  *     summary: Submit erasure request
  *     tags: [Users]
  *     requestBody:
